@@ -6,6 +6,85 @@
   const root = document.getElementById('app');
   const bySlug = new Map(R.rows.map((r) => [r.slug, r]));
 
+  // ---------- category identity: every category owns one bright zone ----------
+  // Hand-picked pairs: dark ink on its own light tint, plus a solid for accents. Contrast stays high everywhere.
+  const PALETTE = [
+    { ink: '#0a6f70', bg: '#e0f5f3', line: '#bfe7e3', solid: '#0d9d9d' }, // teal
+    { ink: '#b32608', bg: '#ffe9e0', line: '#ffd0bd', solid: '#ff5a33' }, // coral
+    { ink: '#5b3fb8', bg: '#ece7fb', line: '#d8cdf5', solid: '#7c5cd6' }, // violet
+    { ink: '#8a5a00', bg: '#fdf0d8', line: '#f3dcaa', solid: '#f5a524' }, // gold
+    { ink: '#15803d', bg: '#e2f5e9', line: '#bfe5cd', solid: '#16a34a' }, // green
+    { ink: '#1d4ed8', bg: '#e3ecfd', line: '#c9d9f8', solid: '#2563eb' }, // blue
+    { ink: '#a21caf', bg: '#fbe7fa', line: '#f2cdf0', solid: '#d627c4' }, // magenta
+    { ink: '#0e7490', bg: '#dff4f9', line: '#bee7f2', solid: '#0891b2' }, // cyan
+    { ink: '#4d7c0f', bg: '#eef7d9', line: '#d9edb9', solid: '#65a30d' }, // lime
+    { ink: '#9a3412', bg: '#ffedd5', line: '#fbd7a6', solid: '#ea580c' }, // orange
+    { ink: '#be123c', bg: '#fce7ec', line: '#f6ccd8', solid: '#e11d48' }, // rose
+    { ink: '#4338ca', bg: '#e6e6fb', line: '#d0cff6', solid: '#4f46e5' }, // indigo
+  ];
+  // Small geometric glyphs for categories without a generated emblem; index follows the palette.
+  const GLYPHS = [
+    'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Z', // circle
+    'M8 2.5 14 13H2Z', // triangle
+    'M3.5 3.5h9v9h-9Z', // square
+    'M8 1.8 14.2 8 8 14.2 1.8 8Z', // diamond
+    'M8 1.8 13.4 5v6L8 14.2 2.6 11V5Z', // hexagon
+    'M8 1.5 9.9 6l4.6.4-3.5 3 1.1 4.5L8 11.6l-4.1 2.3 1.1-4.5-3.5-3L6.1 6Z', // star
+    'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 2.6a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8Z', // ring
+    'M6.7 2.5h2.6v4.2h4.2v2.6H9.3v4.2H6.7V9.3H2.5V6.7h4.2Z', // plus
+    'M8 1.8c3 3.6 4.6 6 4.6 8a4.6 4.6 0 1 1-9.2 0c0-2 1.6-4.4 4.6-8Z', // drop
+    'M2.5 8.5 8 3l5.5 5.5-1.6 1.6L8 6.2l-3.9 3.9Zm0 4L8 7l5.5 5.5-1.6 1.6L8 10.2l-3.9 3.9Z', // chevrons
+  ];
+  // Comfy-generated emblems (flat cream/coral/teal, hand-checked) for the three biggest zones.
+  const EMBLEM_IMG = { 'Risk Curators': 'img/emblem-risk-curators.png', 'Dexs': 'img/emblem-dexs.png', 'RWA': 'img/emblem-rwa.png' };
+
+  const catCount = new Map();
+  for (const r of R.rows) catCount.set(r.category ?? '', (catCount.get(r.category ?? '') ?? 0) + 1);
+  // Biggest zones first (no-category last) so the most-seen categories own the most distinct colors.
+  const CAT_ORDER = [...catCount.keys()].sort((a, b) =>
+    a === '' ? 1 : b === '' ? -1 : (catCount.get(b) - catCount.get(a)) || a.localeCompare(b));
+  const CAT_STYLE = new Map(CAT_ORDER.map((c, i) => [c, { p: PALETTE[i % PALETTE.length], g: GLYPHS[i % GLYPHS.length] }]));
+
+  /** SVG element helper (the el() factory only knows HTML). */
+  function svg(name, attrs, kids) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    for (const kid of kids ?? []) node.append(kid);
+    return node;
+  }
+  function glyphSvg(path, color, size) {
+    return svg('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': 'true' }, [svg('path', { d: path, fill: color })]);
+  }
+  /** The CSS custom properties that carry one category's colors. */
+  function catVars(c) {
+    const s = CAT_STYLE.get(c ?? '');
+    return s === undefined ? '' : `--ci:${s.p.ink};--cb:${s.p.bg};--cl:${s.p.line};--cc:${s.p.solid}`;
+  }
+  /** A category's emblem: generated art where we have it, a crisp inline glyph otherwise. */
+  function catEmblem(c, px) {
+    const src = EMBLEM_IMG[c ?? ''];
+    if (src !== undefined) return el('img.emblem', { src, alt: '', width: px, height: px });
+    const s = CAT_STYLE.get(c ?? '');
+    return glyphSvg(s.g, s.p.solid, Math.max(12, px - 6));
+  }
+
+  // ---------- pin & compare: up to three protocols side by side (session memory) ----------
+  const pinned = [];
+  const isPinned = (slug) => pinned.includes(slug);
+  function togglePin(slug) {
+    const i = pinned.indexOf(slug);
+    if (i >= 0) pinned.splice(i, 1);
+    else { pinned.push(slug); if (pinned.length > 3) pinned.shift(); }
+  }
+  function pinButton(r) {
+    const on = isPinned(r.slug);
+    return el(`button.pinbtn${on ? '.on' : ''}`, {
+      title: on ? `unpin ${r.name} from the compare tray` : `pin ${r.name} to compare (up to 3)`,
+      'aria-pressed': String(on),
+      onclick: (e) => { e.stopPropagation(); togglePin(r.slug); writeHash(); render(); },
+    }, on ? 'pinned' : 'pin');
+  }
+
   /** Create an element: el('td.cls#id', {attr}, child|children|text). */
   function el(spec, props, kids) {
     const m = /^([a-z0-9]+)((?:[.#][\w-]+)*)$/i.exec(spec);
@@ -52,7 +131,8 @@
     return el(`span.pill.${cls}`, null, fmtPct(v));
   }
   function catChip(c) {
-    return c === null ? el('span.cat.none', null, 'no category') : el('span.cat', null, c);
+    if (c === null || c === undefined || c === '') return el('span.cat.none', null, 'no category');
+    return el('span.cat', { style: catVars(c) }, [catEmblem(c, 18), c]);
   }
   function chainsText(r) {
     if (r.chains.length === 0) return 'no chains listed';
@@ -81,6 +161,8 @@
     state.tier = p.get('tier') ?? 'all';
     state.sort = p.get('sort') ?? 'rank';
     state.dir = p.get('dir') === '1' ? 1 : -1;
+    const urlPins = (p.get('pins') ?? '').split(',').filter((s) => bySlug.has(s)).slice(0, 3);
+    if (urlPins.length > 0 || (p.get('pins') ?? '') === '') { pinned.length = 0; pinned.push(...urlPins); }
   }
   function writeHash(patchQuery) {
     const q = new URLSearchParams();
@@ -89,6 +171,7 @@
     if (state.tier !== 'all') q.set('tier', state.tier);
     if (state.sort !== 'rank') q.set('sort', state.sort);
     if (state.dir === 1) q.set('dir', '1');
+    if (pinned.length > 0) q.set('pins', pinned.join(','));
     const qs = q.toString();
     const base = state.view === 'protocol' ? `#/protocol/${encodeURIComponent(state.slug)}` : state.view === 'board' ? '#/board' : `#/${state.view}`;
     const next = base + (qs ? `?${qs}` : '');
@@ -127,7 +210,7 @@
   function hero() {
     return el('header.hero', null, [
       el('div', null, [
-        el('h1', null, ['Token Launch ', el('span.radar-word', null, 'Radar')]),
+        el('h1', null, [el('span.radar-disc', { 'aria-hidden': 'true' }), 'Token Launch ', el('span.radar-word', null, 'Radar')]),
         el('p.tagline', null, `What would a pre-token protocol's token be worth today, if its record stayed as it is? Every row is priced from the snapshot's own numbers — TVL, seven-day growth, time on the radar, and the mcap/TVL the market already pays protocols of the same kind — and comes with a farm plan in dollars and minutes.`),
         el('div.chips', null, [
           el('span.chip', null, ['as of ', el('b', null, R.as_of)]),
@@ -138,6 +221,55 @@
         ]),
       ]),
       el('img', { src: 'img/hero.png', alt: 'Illustration: a radar sweep over stacks of coins with a launch rising past the needle.', width: 250, height: 190 }),
+    ]);
+  }
+  /** One HUD icon, drawn inline so the page stays offline. */
+  function hudIcon(kind) {
+    const s = { width: 20, height: 20, viewBox: '0 0 24 24', 'aria-hidden': 'true' };
+    if (kind === 'radar') return svg('svg', s, [
+      svg('circle', { cx: 12, cy: 12, r: 9, fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }),
+      svg('path', { d: 'M12 12 12 3 A9 9 0 0 1 20.5 8.5 Z', fill: 'currentColor', opacity: 0.45 }),
+      svg('circle', { cx: 12, cy: 12, r: 1.8, fill: 'currentColor' }),
+    ]);
+    if (kind === 'coins') return svg('svg', s, [
+      svg('ellipse', { cx: 12, cy: 7, rx: 7, ry: 3, fill: 'currentColor', opacity: 0.45 }),
+      svg('ellipse', { cx: 12, cy: 12, rx: 7, ry: 3, fill: 'currentColor', opacity: 0.72 }),
+      svg('ellipse', { cx: 12, cy: 17, rx: 7, ry: 3, fill: 'currentColor' }),
+    ]);
+    if (kind === 'top') return svg('svg', s, [
+      svg('path', { d: 'M3 17.5 9.5 10.5 13 13.5 21 5', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+      svg('path', { d: 'M15.5 4.5H21V10', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+    ]);
+    return svg('svg', s, [
+      svg('path', { d: 'M12 21v-7.2', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', fill: 'none' }),
+      svg('path', { d: 'M12 14C8.4 14 5.5 10.9 5.5 7c3.6 0 6.5 3.1 6.5 7Zm0-3.5c0-3.4 2.6-6.5 6.5-6.5C18.5 7.4 15.6 10.5 12 10.5Z', fill: 'currentColor', opacity: 0.85 }),
+    ]);
+  }
+  /** The HUD: four headline numbers, always above the fold. */
+  function hud() {
+    const tvl = R.rows.reduce((a, r) => a + r.tvl_usd, 0);
+    const top = R.rows.reduce((a, r) => (r.implied_value_usd > a.implied_value_usd ? r : a), R.rows[0]);
+    const stat = (cls, ico, lbl, val, sub) => el(`div.stat.${cls}`, null, [
+      el('span.ico', null, hudIcon(ico)),
+      el('div', null, [el('div.lbl', null, lbl), el('div.val', null, val), el('div.sub', null, sub)]),
+    ]);
+    return el('div.hud', null, [
+      stat('teal', 'radar', 'protocols tracked', String(R.scanned), `${R.board_size} ranked rows · as of ${R.as_of}`),
+      stat('gold', 'coins', 'combined TVL', fmtUsd(tvl), 'summed across the ranked board'),
+      stat('coral', 'top', 'top implied FDV', fmtUsd(top.implied_value_usd), `${top.name} · rank #${top.rank}`),
+      stat('violet', 'sprout', 'below-floor candidates', String(R.early_size), `early rows under the ${fmtUsd(R.floor_usd)} floor`),
+    ]);
+  }
+  /** Zone legend: the biggest categories as colored, clickable chips. */
+  function zones() {
+    const top = CAT_ORDER.filter((c) => c !== '').slice(0, 6);
+    return el('div.zones', null, [
+      el('span.zl', null, 'zones on the board'),
+      ...top.map((c) => el('button.zone', {
+        style: catVars(c),
+        title: state.cat === c ? `clear the ${c} filter` : `show only ${c} (${catCount.get(c)} rows)`,
+        onclick: () => { state.cat = state.cat === c ? '' : c; writeHash(); render(); },
+      }, [catEmblem(c, 22), c, el('span.n', null, String(catCount.get(c)))])),
     ]);
   }
   function formulaStrip() {
@@ -189,9 +321,57 @@
     { id: 'chains', label: 'Chains', sortable: false },
     { id: 'tvl', label: 'TVL', sortable: true, num: true },
     { id: 'chg', label: '7d', sortable: true, num: true },
+    { id: 'trend', label: 'Trend', sortable: false },
     { id: 'age', label: 'On radar', sortable: true, num: true },
     { id: 'implied', label: 'Implied FDV', sortable: true, num: true },
   ];
+  /** A 48×20 inline-SVG trail: a faint baseline, then a line whose end sits where the 7-day change put it; trail length = tenure. */
+  function sparkline(r) {
+    const g = r.change_7d;
+    const age = r.age_days;
+    const up = g === null || g === undefined ? 0 : g > 0.5 ? 1 : g < -0.5 ? -1 : 0;
+    const color = up > 0 ? 'var(--up-ink)' : up < 0 ? 'var(--down-ink)' : 'var(--muted)';
+    const gv = g === null || g === undefined ? 0 : Math.max(-15, Math.min(15, g));
+    const y1 = (10 - (gv / 15) * 7.5).toFixed(1);
+    const f = age === null || age === undefined ? 0 : Math.min(age, 1095) / 1095;
+    const x0 = (34 - 28 * f).toFixed(1);
+    const base = svg('path', { class: 'base', d: `M ${x0} 10 H 44` });
+    const trail = svg('path', { class: 'trail', d: `M ${x0} 10 L 44 ${y1}`, style: `stroke:${color}${age === null || age === undefined ? ';stroke-dasharray:3 3' : ''}` });
+    const dot = svg('circle', { cx: 44, cy: y1, r: 2.4, style: `fill:${color}` });
+    return svg('svg', { class: 'spark', width: 48, height: 20, viewBox: '0 0 48 20', role: 'img', 'aria-label': `${fmtPct(g)} over 7 days, ${fmtAge(age)} on the radar` }, [base, trail, dot]);
+  }
+  /** The compare tray: up to three pinned protocols, side by side, same fields, same function. */
+  function compareTray() {
+    if (pinned.length === 0) return null;
+    const cards = pinned.map((slug) => {
+      const r = bySlug.get(slug);
+      return el('div.cmp-card', { style: catVars(r.category) }, [
+        el('div.hd', null, [
+          catEmblem(r.category, 30),
+          el('div', null, [el('div.nm', null, r.name), el('div.rk', null, `#${r.rank} · ${r.category ?? 'no category'}`)]),
+          el('button.x', { title: `unpin ${r.name}`, onclick: () => { togglePin(r.slug); writeHash(); render(); } }, '×'),
+        ]),
+        el('dl.kv', null, [
+          el('dt', null, 'TVL'), el('dd.num', null, fmtUsd(r.tvl_usd)),
+          el('dt', null, '7-day change'), el('dd', null, changePill(r.change_7d)),
+          el('dt', null, 'On the radar'), el('dd', null, fmtAge(r.age_days)),
+          el('dt', null, 'benchmark'), el('dd.num', null, `${r.ratio.toFixed(3)}× (${r.ratio_source})`),
+          el('dt', null, 'growth tilt'), el('dd.num', null, `×${r.growth_multiplier.toFixed(3)}`),
+          el('dt', null, 'tenure tilt'), el('dd.num', null, `×${r.tenure_multiplier.toFixed(3)}`),
+        ]),
+        el('div.big', null, [fmtUsd(r.implied_value_usd), el('small', null, 'implied FDV')]),
+        el('button.btn.coral.open', { onclick: () => { state.view = 'protocol'; state.slug = r.slug; writeHash(); render(); } }, 'Open detail'),
+      ]);
+    });
+    return el('div.compare', null, [
+      el('div.chead', null, [
+        el('h3', null, `compare — ${pinned.length} of 3 pinned`),
+        el('span.hint', null, 'pin rows from the board or a detail view; a fourth pin replaces the oldest'),
+        el('button.btn', { style: 'margin-left:auto', onclick: () => { pinned.length = 0; writeHash(); render(); } }, 'Clear pins'),
+      ]),
+      el('div.cmp-grid', null, cards),
+    ]);
+  }
   function sortArrow(c) {
     return state.sort === c ? el('span.arrow', null, state.dir === -1 ? ' ▼' : ' ▲') : null;
   }
@@ -204,19 +384,20 @@
         writeHash(); render();
       },
     } : null, [c.label, sortArrow(c)])));
-    const body = rows.map((r) => el('tr', { tabindex: 0, role: 'link', 'aria-label': `${r.name}, rank ${r.rank}, implied ${fmtUsd(r.implied_value_usd)}: open detail`,
+    const body = rows.map((r) => el(`tr${isPinned(r.slug) ? '.is-pinned' : ''}`, { style: catVars(r.category), tabindex: 0, role: 'link', 'aria-label': `${r.name}, rank ${r.rank}, implied ${fmtUsd(r.implied_value_usd)}: open detail`,
       onclick: () => { state.view = 'protocol'; state.slug = r.slug; writeHash(); render(); },
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); state.view = 'protocol'; state.slug = r.slug; writeHash(); render(); } },
     }, [
       el('td.rank', null, r.rank <= 3 ? el(`span.medal.m${r.rank}`, null, String(r.rank)) : String(r.rank)),
       el('td.proto', null, [
-        el('div.name', null, [r.name, r.watch ? el('span.star', { title: 'on the watchlist' }, '★') : null]),
+        el('div.name', null, [r.name, r.watch ? el('span.star', { title: 'on the watchlist' }, '★') : null, pinButton(r)]),
         el('div.sub', null, r.slug),
       ]),
       el('td', null, catChip(r.category)),
       el('td.chains', null, chainsText(r)),
       el('td.num', null, fmtUsd(r.tvl_usd)),
       el('td.num', null, changePill(r.change_7d)),
+      el('td.num', null, sparkline(r)),
       el('td.num', null, fmtAge(r.age_days)),
       el('td.num', null, [
         el('span.implied', null, fmtUsd(r.implied_value_usd)),
@@ -235,11 +416,13 @@
   function detailView(r) {
     const back = el('button.btn.back', { onclick: () => { state.view = 'board'; writeHash(); render(); } }, '← Back to the board');
     const head = el('div.detail-head', null, [
+      EMBLEM_IMG[r.category ?? ''] !== undefined ? el('img.emblem.big', { src: EMBLEM_IMG[r.category ?? ''], alt: '', width: 56, height: 56 }) : null,
       el('h2', null, r.name),
       el('span.slug', null, r.slug),
       catChip(r.category),
       r.watch ? el('span.chip.coral', null, '★ on the watchlist') : el('span.chip', null, `early · below the ${fmtUsd(R.floor_usd)} floor`),
       el('span.chip', null, [`rank `, el('b', null, `#${r.rank}`)]),
+      pinButton(r),
     ]);
     const record = el('div.card', null, [
       el('h3', null, 'The record (DefiLlama)'),
@@ -336,7 +519,7 @@
     root.setAttribute('aria-busy', 'false');
     root.replaceChildren();
     const wrap = el('div.wrap', null);
-    wrap.append(hero());
+    wrap.append(hero(), hud());
     if (state.view !== 'protocol') wrap.append(formulaStrip());
     wrap.append(tabs());
     if (state.view === 'protocol') {
@@ -350,6 +533,9 @@
       wrap.append(modelView());
     } else if (state.view === 'board') {
       const rows = filteredRows();
+      wrap.append(zones());
+      const tray = compareTray();
+      if (tray !== null) wrap.append(tray);
       wrap.append(toolbar(rows), boardTable(rows));
     }
     wrap.append(footer());
