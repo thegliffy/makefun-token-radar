@@ -122,22 +122,68 @@
   }
   function fmtAge(days) {
     if (days === null || days === undefined) return 'no listing day';
-    if (days < 90) return `${days} days`;
-    if (days < 730) return `${(days / 365.25).toFixed(1)} yr`;
-    return `${(days / 365.25).toFixed(1)} yr`;
+    const t = Math.round(days / 30.44);
+    return t < 12 ? `${t}m` : `${Math.floor(t / 12)}y ${t % 12}m`;
   }
   function changePill(v) {
     const cls = v === null || v === undefined ? 'flat' : v > 0.5 ? 'up' : v < -0.5 ? 'down' : 'flat';
     return el(`span.pill.${cls}`, null, fmtPct(v));
   }
   function catChip(c) {
-    if (c === null || c === undefined || c === '') return el('span.cat.none', null, 'no category');
-    return el('span.cat', { style: catVars(c) }, [catEmblem(c, 18), c]);
+    if (c === null || c === undefined || c === '') return el('span.cat.none', { title: categoryNote(c) }, 'no category');
+    return el('span.cat', { style: catVars(c), title: categoryNote(c) }, [catEmblem(c, 18), c]);
   }
   function chainsText(r) {
     if (r.chains.length === 0) return 'no chains listed';
-    return r.chains.length > 3 ? `${r.chains.slice(0, 3).join(', ')} +${r.chains.length - 3}` : r.chains.join(', ');
+    return r.chains.length > 2 ? `${r.chains.slice(0, 2).join(', ')} +${r.chains.length - 2}` : r.chains.join(', ');
   }
+  const fmtMult = (v) => `×${v.toFixed(3)}`;
+  const fmtAirdrop = (lo, hi) => `$${lo.toFixed(2)}–$${hi.toFixed(2)}`;
+  const floatTxt = `${R.model.float_low * 100}–${R.model.float_high * 100}%`;
+  /** What the floor is, in one sentence — the same text every floor mention points at. */
+  const FLOOR_NOTE = `the floor is the snapshot's own watchlist line: ${fmtUsd(R.floor_usd)} of TVL. The watchlist sits above it; below it the radar keeps only records its launch-candidate rule still reads as a pre-token protocol — those are the early rows.`;
+  /** Short label of the benchmark a row used — printed on the row itself. */
+  const benchShort = (r) => (r.ratio_source === 'global' ? 'global median' : r.ratio_source === 'category' ? `${r.ratio_benchmark} benchmark` : r.ratio_source === 'family' ? `${r.ratio_benchmark} family` : `${r.ratio_benchmark} blended`);
+  /** Full sentence of where a benchmark came from, for tooltips and the detail math card. */
+  const benchDetail = (r) => {
+    if (r.ratio_source === 'category') return `median mcap/TVL of ${r.ratio_samples} live tokens in ${r.ratio_benchmark} — the protocol's own category`;
+    if (r.ratio_source === 'family') return `median mcap/TVL of ${r.ratio_samples} live tokens across kindred categories (${r.ratio_benchmark})`;
+    if (r.ratio_source === 'blend') return `only ${r.ratio_samples} live kindred token${r.ratio_samples === 1 ? '' : 's'} in the family (${r.ratio_benchmark}): their median, log-blended toward the global median`;
+    return `global median over all ${R.live_samples} live-token protocols — the snapshot holds no kindred live token for this category`;
+  };
+  /** One line on what each category on the board actually is, so its chip and plan read plainly. */
+  const CATEGORY_NOTES = {
+    'Risk Curators': 'Outside curators pick and run the strategies; you deposit into a vault they manage, and the curator takes a fee off the top.',
+    'Dexs': 'Decentralized exchange: you trade or provide liquidity directly on-chain.',
+    'RWA': 'Real-world assets: tokenized treasuries and credit; you mint or hold a yield-bearing claim.',
+    'Yield': 'Yield vaults: the protocol deploys your deposit into strategies and passes the yield through.',
+    'Onchain Capital Allocator': 'A fund on-chain: it spreads capital across other DeFi protocols on your behalf.',
+    'Lending': 'Lending market: supply an asset, borrow against collateral; rates float with demand.',
+    'Derivatives': 'On-chain derivatives: margin, perps and structured positions.',
+    'CDP': "Collateralized debt: lock collateral, mint the protocol's stablecoin against it.",
+    'Yield Aggregator': 'Automated vaults that hop between lending markets and pools chasing yield.',
+    'Basis Trading': 'Harvests the spread between spot and futures prices; the strategy is the product.',
+    'Chain': 'A chain itself: value accrues through bonding, delegation and gas.',
+    'Liquidity Manager': 'Actively manages a liquidity position for you instead of a fixed vault strategy.',
+    'Staking Pool': 'Pooled staking: the pool runs the validator and shares the rewards.',
+    'CeDeFi': 'Centralised operator on on-chain rails: check who holds the keys.',
+    'Anchor BTC': 'BTC-backed mint: you hold a yield-bearing claim on bitcoin.',
+    'Leveraged Farming': 'Farming with borrowed size: gains and losses both arrive amplified.',
+    'Decentralized BTC': 'A bitcoin variant run as its own decentralised network.',
+    'Restaking': 'Stakes an already-staked asset again, selling extra security for extra yield.',
+    'Dual-Token Stablecoin': 'A stablecoin held at peg by a pair of tokens rather than one.',
+    'Collateral Markets': 'Tradeable collateral: positions and receipts that move between markets.',
+    'Payments': 'Payment rails: value flows through as transfers, not positions.',
+    'Stablecoin Wrapper': 'Wraps another stablecoin for yield or compatibility.',
+    'Prediction Market': 'Bet on real-world outcomes; liquidity earns from the spread.',
+    'Insurance': 'Sells cover against on-chain events: premium now, payout only on a claim.',
+    'Governance Incentives': 'Rewards paid for taking part in governance.',
+    'Crypto Card Issuer': 'Spends stablecoins through a card; volume is the business.',
+    'Farm': "Yield-farming vaults: deposit, earn the pool's emissions.",
+    'Interest Rate Derivatives': 'Trades the rate itself — fixed against floating — not the underlying asset.',
+    'Indexes': 'A basket index: one deposit tracks a weighted set of assets.',
+  };
+  const categoryNote = (c) => (c === null || c === undefined || c === '' ? 'The record carries no category: the plan falls back to a plain deposit, the benchmark to the family or global median.' : CATEGORY_NOTES[c] ?? '');
 
   // ---------- hash routing ----------
   const state = { view: 'board', slug: '', q: '', cat: '', tier: 'all', sort: 'rank', dir: -1 };
@@ -195,7 +241,7 @@
       const q = state.q.toLowerCase();
       rows = rows.filter((r) => r.name.toLowerCase().includes(q) || r.slug.includes(q) || r.chains.some((c) => c.toLowerCase().includes(q)));
     }
-    const key = { rank: (r) => r.rank, implied: (r) => r.implied_value_usd, tvl: (r) => r.tvl_usd, chg: (r) => r.change_7d ?? -1e9, age: (r) => r.age_days ?? -1, name: (r) => r.name }[state.sort] ?? ((r) => r.rank);
+    const key = { rank: (r) => r.rank, implied: (r) => r.implied_value_usd, tvl: (r) => r.tvl_usd, chg: (r) => r.change_7d ?? -1e9, age: (r) => r.age_days ?? -1, mult: (r) => r.fdv_tvl, name: (r) => r.name }[state.sort] ?? ((r) => r.rank);
     const dir = state.sort === 'rank' ? 1 : state.dir;
     const sorted = [...rows];
     sorted.sort((a, b) => {
@@ -211,13 +257,13 @@
     return el('header.hero', null, [
       el('div', null, [
         el('h1', null, [el('span.radar-disc', { 'aria-hidden': 'true' }), 'Token Launch ', el('span.radar-word', null, 'Radar')]),
-        el('p.tagline', null, `What would a pre-token protocol's token be worth today, if its record stayed as it is? Every row is priced from the snapshot's own numbers — TVL, seven-day growth, time on the radar, and the mcap/TVL the market already pays protocols of the same kind — and comes with a farm plan in dollars and minutes.`),
+        el('p.tagline', null, `What would a pre-token protocol's token be worth today, if its record stayed as it is? Every row is priced from the snapshot's own numbers — TVL, seven-day growth, time on the radar, and the mcap/TVL the market already pays protocols of the same kind — and comes with a farm plan in dollars and minutes. The board also ranks by the implied FDV/TVL multiple, so a small strong protocol can out-rank a giant.`),
         el('div.chips', null, [
           el('span.chip', null, ['as of ', el('b', null, R.as_of)]),
           el('span.chip', null, [el('b', null, String(R.scanned)), 'protocols scanned']),
           el('span.chip.coral', null, [el('b', null, String(R.watchlist_size)), 'on the watchlist']),
           el('span.chip', null, [el('b', null, String(R.board_size)), 'ranked rows']),
-          el('span.chip.teal', null, [el('b', null, String(R.early_size)), 'early, below the floor']),
+          el('span.chip.teal', { title: FLOOR_NOTE }, [el('b', null, String(R.early_size)), 'early, below the floor']),
         ]),
       ]),
       el('img', { src: 'img/hero.png', alt: 'Illustration: a radar sweep over stacks of coins with a launch rising past the needle.', width: 250, height: 190 }),
@@ -249,7 +295,7 @@
   function hud() {
     const tvl = R.rows.reduce((a, r) => a + r.tvl_usd, 0);
     const top = R.rows.reduce((a, r) => (r.implied_value_usd > a.implied_value_usd ? r : a), R.rows[0]);
-    const stat = (cls, ico, lbl, val, sub) => el(`div.stat.${cls}`, null, [
+    const stat = (cls, ico, lbl, val, sub, tip) => el(`div.stat.${cls}`, tip === undefined ? null : { title: tip }, [
       el('span.ico', null, hudIcon(ico)),
       el('div', null, [el('div.lbl', null, lbl), el('div.val', null, val), el('div.sub', null, sub)]),
     ]);
@@ -257,7 +303,7 @@
       stat('teal', 'radar', 'protocols tracked', String(R.scanned), `${R.board_size} ranked rows · as of ${R.as_of}`),
       stat('gold', 'coins', 'combined TVL', fmtUsd(tvl), 'summed across the ranked board'),
       stat('coral', 'top', 'top implied FDV', fmtUsd(top.implied_value_usd), `${top.name} · rank #${top.rank}`),
-      stat('violet', 'sprout', 'below-floor candidates', String(R.early_size), `early rows under the ${fmtUsd(R.floor_usd)} floor`),
+      stat('violet', 'sprout', 'below-floor candidates', String(R.early_size), `early rows under the ${fmtUsd(R.floor_usd)} floor`, FLOOR_NOTE),
     ]);
   }
   /** Zone legend: the biggest categories as colored, clickable chips. */
@@ -277,9 +323,9 @@
     return el('div.formula', null, [
       el('span', null, ['implied FDV = ']),
       el('span.k-tvl', null, 'TVL'), el('span', null, ' × '),
-      el('span.k-ratio', null, `mcap/TVL benchmark (${R.global_ratio.toFixed(3)}× global, per-category where ≥${m.ratio_min_samples} live tokens)`), el('span', null, ' × '),
-      el('span.k-growth', null, `growth (±${m.growth_weight * 100}% weight, clamped ${m.growth_floor}%…${m.growth_cap}%)`), el('span', null, ' × '),
-      el('span.k-tenure', null, `tenure (${m.tenure_floor.toFixed(2)}…${(m.tenure_floor + m.tenure_range).toFixed(2)}, over ${m.tenure_days} days)`),
+      el('span.k-ratio', { title: 'Tiered per row, and each row prints which tier it used: the median mcap/TVL of live tokens in its own category; else of kindred categories (a family); a thin family is log-blended toward the global median; the global median alone only when the snapshot holds no kindred live token.' }, `mcap/TVL benchmark (per category, else kindred family, else blend toward the ${fmtMult(R.global_ratio)} global)`), el('span', null, ' × '),
+      el('span.k-growth', { title: `the 7-day change is held inside ${m.growth_floor}%…+${m.growth_cap}% so one huge week cannot dominate, then only ${m.growth_weight * 100}% of it moves the value` }, `growth (±${m.growth_weight * 100}% weight, held between ${m.growth_floor}% and +${m.growth_cap}%)`), el('span', null, ' × '),
+      el('span.k-tenure', { title: 'a record earns full tenure credit after three years on the radar; older records count the same as three years' }, `tenure (${m.tenure_floor.toFixed(2)}→${(m.tenure_floor + m.tenure_range).toFixed(2)}, full weight after ${Math.round(m.tenure_days / 365)} years)`),
       el('span.note', null, `  —  model ${R.model_version}`),
     ]);
   }
@@ -293,7 +339,7 @@
   }
   function footer() {
     return el('footer', null, [
-      el('div', null, 'DefiLlama records are not proof: a row with no token means the record lists none — one may exist off it. The implied FDV is this radar\'s own claim, not make.fun\'s. The watchlist is a floor, never a ceiling: the early rows below it are the same species, priced by the same function.'),
+      el('div', null, 'DefiLlama records are not proof: a row with no token means the record lists none — one may exist off it. The implied FDV is this radar\'s own claim, not make.fun\'s. The watchlist is a floor, never a ceiling: the early rows below it are the same species, priced by the same function. ' + FLOOR_NOTE + ' Every row prints the benchmark it used: its own category, a kindred family, a thin family blended toward the global median, or the global median alone.'),
       el('div.src', null, R.source),
     ]);
   }
@@ -323,6 +369,7 @@
     { id: 'chg', label: '7d', sortable: true, num: true },
     { id: 'trend', label: 'Trend', sortable: false },
     { id: 'age', label: 'On radar', sortable: true, num: true },
+    { id: 'mult', label: 'FDV/TVL', sortable: true, num: true },
     { id: 'implied', label: 'Implied FDV', sortable: true, num: true },
   ];
   /** A 48×20 inline-SVG trail: a faint baseline, then a line whose end sits where the 7-day change put it; trail length = tenure. */
@@ -355,9 +402,10 @@
           el('dt', null, 'TVL'), el('dd.num', null, fmtUsd(r.tvl_usd)),
           el('dt', null, '7-day change'), el('dd', null, changePill(r.change_7d)),
           el('dt', null, 'On the radar'), el('dd', null, fmtAge(r.age_days)),
-          el('dt', null, 'benchmark'), el('dd.num', null, `${r.ratio.toFixed(3)}× (${r.ratio_source})`),
-          el('dt', null, 'growth tilt'), el('dd.num', null, `×${r.growth_multiplier.toFixed(3)}`),
-          el('dt', null, 'tenure tilt'), el('dd.num', null, `×${r.tenure_multiplier.toFixed(3)}`),
+          el('dt', null, 'benchmark'), el('dd.num', { title: benchDetail(r) }, `${fmtMult(r.ratio)} ${benchShort(r)}`),
+          el('dt', null, 'growth tilt'), el('dd.num', null, fmtMult(r.growth_multiplier)),
+          el('dt', null, 'tenure tilt'), el('dd.num', null, fmtMult(r.tenure_multiplier)),
+          el('dt', null, 'FDV/TVL'), el('dd.num', null, fmtMult(r.fdv_tvl)),
         ]),
         el('div.big', null, [fmtUsd(r.implied_value_usd), el('small', null, 'implied FDV')]),
         el('button.btn.coral.open', { onclick: () => { state.view = 'protocol'; state.slug = r.slug; writeHash(); render(); } }, 'Open detail'),
@@ -373,7 +421,9 @@
     ]);
   }
   function sortArrow(c) {
-    return state.sort === c ? el('span.arrow', null, state.dir === -1 ? ' ▼' : ' ▲') : null;
+    if (state.sort !== c.id) return null;
+    const dir = state.sort === 'rank' ? 1 : state.dir;
+    return el('span.arrow', null, dir === -1 ? ' ▼' : ' ▲');
   }
   function boardTable(rows) {
     const maxImplied = Math.max(1, ...rows.map((r) => r.implied_value_usd));
@@ -391,7 +441,7 @@
       el('td.rank', null, r.rank <= 3 ? el(`span.medal.m${r.rank}`, null, String(r.rank)) : String(r.rank)),
       el('td.proto', null, [
         el('div.name', null, [r.name, r.watch ? el('span.star', { title: 'on the watchlist' }, '★') : null, pinButton(r)]),
-        el('div.sub', null, r.slug),
+        el('div.sub', { title: benchDetail(r) }, [benchShort(r), ' · ', r.slug]),
       ]),
       el('td', null, catChip(r.category)),
       el('td.chains', null, chainsText(r)),
@@ -399,6 +449,10 @@
       el('td.num', null, changePill(r.change_7d)),
       el('td.num', null, sparkline(r)),
       el('td.num', null, fmtAge(r.age_days)),
+      el('td.num', null, [
+        el('div.mval', { title: 'implied FDV ÷ TVL — the size-independent read; sort by it to let small strong protocols out-rank giants' }, fmtMult(r.fdv_tvl)),
+        el('div.air', { title: `heuristic: $100 deployed is your share of TVL at launch; a launch usually floats ${floatTxt} of its FDV to early users` }, `${fmtAirdrop(r.airdrop_lo, r.airdrop_hi)} / $100`),
+      ]),
       el('td.num', null, [
         el('span.implied', null, fmtUsd(r.implied_value_usd)),
         el('div.bar', null, el('i', { style: `width:${Math.max(2, Math.round((r.implied_value_usd / maxImplied) * 100))}%` })),
@@ -417,36 +471,37 @@
     const back = el('button.btn.back', { onclick: () => { state.view = 'board'; writeHash(); render(); } }, '← Back to the board');
     const head = el('div.detail-head', null, [
       EMBLEM_IMG[r.category ?? ''] !== undefined ? el('img.emblem.big', { src: EMBLEM_IMG[r.category ?? ''], alt: '', width: 56, height: 56 }) : null,
+      el('span.badge.pretoken', { title: 'pre-token — the premise of this whole board: the record lists no market cap, no CoinGecko id and no symbol' }, 'PRE-TOKEN'),
       el('h2', null, r.name),
       el('span.slug', null, r.slug),
       catChip(r.category),
-      r.watch ? el('span.chip.coral', null, '★ on the watchlist') : el('span.chip', null, `early · below the ${fmtUsd(R.floor_usd)} floor`),
+      r.watch ? el('span.chip.coral', null, '★ on the watchlist') : el('span.chip', { title: FLOOR_NOTE }, `early · below the ${fmtUsd(R.floor_usd)} floor`),
       el('span.chip', null, [`rank `, el('b', null, `#${r.rank}`)]),
       pinButton(r),
     ]);
     const record = el('div.card', null, [
       el('h3', null, 'The record (DefiLlama)'),
       el('dl.kv', null, [
-        el('dt', null, 'TVL'), el('dd.num', null, `$${r.tvl_usd.toLocaleString('en-US')}`),
+        el('dt', null, 'TVL'), el('dd.num', null, fmtUsd(r.tvl_usd)),
         el('dt', null, '7-day TVL change'), el('dd', null, changePill(r.change_7d)),
         el('dt', null, 'Listed'), el('dd.num', null, r.listed_at ?? 'no listing day'),
         el('dt', null, 'On the radar'), el('dd', null, fmtAge(r.age_days)),
         el('dt', null, 'Chains'), el('dd', null, chainsText(r)),
         el('dt', null, 'Token in record'), el('dd', null, 'none — no symbol, no CoinGecko id, no market cap'),
+        el('dt', null, 'Website'), el('dd', null, 'the snapshot carries no URL for protocols, so the radar links to none'),
       ]),
     ]);
-    const benchLabel = r.ratio_source === 'category'
-      ? `mcap/TVL of live tokens in ${r.category ?? 'its category'} (n=${r.ratio_samples})`
-      : 'global median over live tokens (no category benchmark)';
     const pricing = el('div.card', null, [
       el('h3', null, 'How the radar prices a token it does not have'),
       el('div.big-implied', null, [fmtUsd(r.implied_value_usd), el('small', null, 'implied fully-diluted value, today, if the record held')]),
       el('div.math', null, [
-        mathRow('TVL (the base)', `$${(r.tvl_usd / 1e6).toFixed(1)}m`, fmtUsd(r.tvl_usd)),
-        mathRow(benchLabel, `${r.ratio.toFixed(3)}×`, `×${r.ratio.toFixed(3)}`),
-        mathRow(`growth tilt (${fmtPct(r.change_7d)} over 7d)`, 'clamped, weighted', `×${r.growth_multiplier.toFixed(3)}`),
-        mathRow(`tenure tilt (${fmtAge(r.age_days)})`, 'proven record, capped at 3 yr', `×${r.tenure_multiplier.toFixed(3)}`),
+        mathRow('TVL (the base)', 'the record\'s own figure', fmtUsd(r.tvl_usd)),
+        mathRow(`mcap/TVL benchmark — ${benchShort(r)}`, benchDetail(r), fmtMult(r.ratio)),
+        mathRow(`growth tilt (${fmtPct(r.change_7d)} over 7d)`, `held between ${R.model.growth_floor}% and +${R.model.growth_cap}%, then weighted ${R.model.growth_weight * 100}%`, fmtMult(r.growth_multiplier)),
+        mathRow(`tenure tilt (${fmtAge(r.age_days)})`, 'a proven record counts more; full weight after 3 years', fmtMult(r.tenure_multiplier)),
         mathRow('implied FDV', 'product, rounded', fmtUsd(r.implied_value_usd), 'total'),
+        mathRow('FDV/TVL multiple', 'implied ÷ TVL — the size-independent read', fmtMult(r.fdv_tvl)),
+        mathRow('airdrop per $100', `heuristic: your TVL share at launch × a ${floatTxt} float`, fmtAirdrop(r.airdrop_lo, r.airdrop_hi)),
       ]),
     ]);
     const plan = el('div.card.plan', null, [
@@ -462,7 +517,8 @@
         ]);
       })),
     ]);
-    return el('section', null, [back, head, el('div.detail-grid', null, [record, pricing]), plan]);
+    const catnote = categoryNote(r.category);
+    return el('section', null, [back, head, catnote === '' ? null : el('p.catnote', null, catnote), el('div.detail-grid', null, [record, pricing]), plan]);
   }
 
   // ---------- live ----------
@@ -472,7 +528,7 @@
       el('td', null, catChip(p.category)),
       el('td.num', null, fmtUsd(p.tvl_usd)),
       el('td.num', null, fmtUsd(p.mcap_usd)),
-      el('td.num', null, p.mcap_tvl === null ? '—' : `${p.mcap_tvl.toFixed(2)}×`),
+      el('td.num', null, p.mcap_tvl === null ? '—' : `×${p.mcap_tvl.toFixed(2)}`),
       el('td.num', null, changePill(p.change_7d)),
     ]));
     const table = el('table', null, [
@@ -481,7 +537,7 @@
     ]);
     return el('section', null, [
       el('h2', { style: 'margin:20px 0 6px;font-size:22px' }, 'Live tokens — the market\'s own values'),
-      el('p', { style: 'color:var(--muted);margin:0 0 12px;max-width:80ch' }, 'These protocols already have tokens trading, so the radar does not rank them — it learns from them: each category benchmark below is the median mcap/TVL of this table\'s kind. The top 30 by market cap, CEXes aside.'),
+      el('p', { style: 'color:var(--muted);margin:0 0 12px;max-width:80ch' }, 'These protocols already have tokens trading, so the radar does not rank them — it learns from them: the benchmarks the board borrows are medians of these kind — per category, per kindred family, blended toward the global median when a family is thin. The top 30 by market cap, CEXes aside.'),
       el('div.board', null, table),
     ]);
   }
@@ -489,27 +545,36 @@
   // ---------- model ----------
   function modelView() {
     const m = R.model;
-    const items = R.category_ratios.map((c) => el('div.ratio-item', null, [
-      el('span', null, c.category === '' ? 'no category' : c.category),
-      el('b', null, `${c.ratio.toFixed(3)}×`),
-      el('span.n', null, `n=${c.samples}`),
+    const kindName = { category: 'own category', family: 'kindred family', blend: 'thin family, blended toward global', global: 'global fallback' };
+    const items = R.benchmarks.map((b) => el('div.ratio-item', { title: b.members.length > 0 ? `categories: ${b.members.map((x) => (x === '' ? 'no category' : x)).join(', ')}` : `global median over all ${R.live_samples} live-token protocols` }, [
+      el('span', null, b.label),
+      el('b', null, fmtMult(b.ratio)),
+      el('span.n', null, `${b.samples} live · ${b.serves} row${b.serves === 1 ? '' : 's'}`),
+      el('span.btag', null, kindName[b.kind]),
     ]));
+    const counts = { category: 0, family: 0, blend: 0, global: 0 };
+    for (const b of R.benchmarks) counts[b.kind] += b.serves;
     return el('section', null, [
       el('h2', { style: 'margin:20px 0 6px;font-size:22px' }, `The model — ${R.model_version}`),
-      el('p', { style: 'color:var(--muted);max-width:88ch' }, 'One function scores every row; no protocol name is special-cased. The benchmark is computed at run time from the snapshot itself: take the protocols whose token already trades, keep the ones with both a market cap and a TVL, and read the median mcap/TVL per category (global median as fallback). Growth tilts a record that is filling out or leaking; tenure pays a protocol that has run for years with no token. Every constant is below; change one and the whole board re-scores.'),
+      el('p', { style: 'color:var(--muted);max-width:88ch' }, 'One function scores every row; no protocol name is special-cased. The benchmark is computed at run time from the snapshot itself: take the protocols whose token already trades, and read the median mcap/TVL per category. When a category is thin, the radar borrows a family — every category whose label shares a meaningful word with it, derived from the snapshot\'s own category strings — and uses the family median when that reaches the sample floor; a family of one to three live tokens is log-blended toward the global median (the peer median keeps n/(n+' + m.blend_pseudo_count + ') of the weight, so a single outlier cannot run away with a sector). The global median is the last resort, not the default. Each row prints the benchmark it used: ' + counts.category + ' rows price off their own category, ' + counts.family + ' off a kindred family, ' + counts.blend + ' off a thin family blended toward global, and ' + counts.global + ' fall back to the global median alone.'),
+      el('p', { style: 'color:var(--muted);max-width:88ch' }, FLOOR_NOTE + ' Growth tilts a record that is filling out or leaking — the 7-day change is held inside −50%…+100% so one huge week cannot dominate, and only 35% of it moves the value. Tenure pays a protocol that has run for years with no token, reaching full weight after three years.'),
+      el('p', { style: 'color:var(--muted);max-width:88ch' }, 'Implied FDV rewards size, so the board carries a second, size-independent column: the implied FDV/TVL multiple, and the airdrop value it implies per $100 deployed. Heuristic: a deposit is your share of TVL at launch, and a launch usually floats ' + floatTxt + ' of its FDV to the people who were there early, so $100 × (implied FDV ÷ TVL) × ' + floatTxt + '. A small protocol priced at ×0.4 can out-earn a giant at ×0.05 per dollar deployed. The farm plans carry the same arithmetic as a payoff check, and each step is read from the record: its chains name the gas and the coin, its category names what you deposit into, its flags and category write the risk line.'),
       formulaStrip(),
       el('div.card', { style: 'margin-top:14px' }, [
         el('h3', null, 'Constants'),
         el('dl.kv', null, [
-          el('dt', null, 'growth_weight'), el('dd.num', null, String(m.growth_weight)),
-          el('dt', null, 'growth clamp'), el('dd.num', null, `${m.growth_floor}% … ${m.growth_cap}%`),
-          el('dt', null, 'tenure multiplier'), el('dd.num', null, `${m.tenure_floor} → ${(m.tenure_floor + m.tenure_range).toFixed(2)} over ${m.tenure_days} days`),
+          el('dt', null, 'growth weight'), el('dd.num', { title: 'only this share of the 7-day change moves the value' }, String(m.growth_weight)),
+          el('dt', null, 'growth band'), el('dd.num', { title: 'the 7-day change is held inside this band first, so one huge week cannot dominate' }, `${m.growth_floor}% … +${m.growth_cap}%`),
+          el('dt', null, 'tenure multiplier'), el('dd.num', { title: 'a record earns full tenure credit after three years on the radar; older records count the same as three years' }, `${m.tenure_floor} → ${(m.tenure_floor + m.tenure_range).toFixed(2)} over ${m.tenure_days} days`),
           el('dt', null, 'unknown age read as'), el('dd.num', null, `${m.unknown_age_days} days`),
-          el('dt', null, 'category benchmark needs'), el('dd.num', null, `${m.ratio_min_samples} live tokens`),
-          el('dt', null, 'global fallback benchmark'), el('dd.num', null, `${R.global_ratio}×`),
+          el('dt', null, 'category / family benchmark needs'), el('dd.num', null, `${m.ratio_min_samples} live tokens`),
+          el('dt', null, 'thin-family blend weight'), el('dd.num', { title: 'a family with 1–3 live tokens keeps this fraction of its own median and leans the rest on the global median' }, `n / (n + ${m.blend_pseudo_count})`),
+          el('dt', null, 'launch float heuristic'), el('dd.num', { title: 'the share of FDV a launch is assumed to airdrop to early users, used by the per-$100 column and the payoff step' }, floatTxt),
+          el('dt', null, 'the floor'), el('dd.num', { title: FLOOR_NOTE }, fmtUsd(R.floor_usd)),
+          el('dt', null, 'global fallback benchmark'), el('dd.num', null, `${fmtMult(R.global_ratio)} (n=${R.live_samples})`),
         ]),
       ]),
-      el('h3', { style: 'margin:18px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)' }, `Category benchmarks (median mcap/TVL of live tokens, ≥${m.ratio_min_samples} samples)`),
+      el('h3', { style: 'margin:18px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)' }, 'Benchmarks the board actually uses — tier, samples, rows served'),
       el('div.ratio-grid', null, items),
     ]);
   }
@@ -519,7 +584,8 @@
     root.setAttribute('aria-busy', 'false');
     root.replaceChildren();
     const wrap = el('div.wrap', null);
-    wrap.append(hero(), hud());
+    // fold=1 in the hash opens a view without the hero and HUD — the compact deep-link.
+    if (!/[?&]fold=1/.test(location.hash)) wrap.append(hero(), hud());
     if (state.view !== 'protocol') wrap.append(formulaStrip());
     wrap.append(tabs());
     if (state.view === 'protocol') {
